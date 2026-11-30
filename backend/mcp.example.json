@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/user/allowed-directory"],
+      "enabled": false,
+      "allowedTools": ["read_file", "list_directory"]
+    },
+    "example-http": {
+      "url": "http://localhost:3000/mcp",
+      "headers": {},
+      "enabled": false
+    }
+  }
+}
