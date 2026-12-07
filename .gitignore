@@ -7,3 +7,6 @@ backend/mcp.json
 *.log
 *.tmp
 logs/
+.agents/
+skills-lock.json
+package.zip
