@@ -14,7 +14,9 @@ const FRONTEND_INDEX = path.join(ROOT, 'frontend', 'dist', 'index.html');
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || '0.0.0.0';
 const DISPLAY_HOST = HOST === '0.0.0.0' || HOST === '::' ? 'localhost' : HOST;
-const BASE_URL = `http://${DISPLAY_HOST}:${PORT}`;
+const HTTPS_ENABLED = /^(1|true|yes)$/i.test(process.env.HTTPS || '');
+const EFFECTIVE_PORT = HTTPS_ENABLED ? Number(process.env.HTTPS_PORT) || PORT : PORT;
+const BASE_URL = `${HTTPS_ENABLED ? 'https' : 'http'}://${DISPLAY_HOST}:${EFFECTIVE_PORT}`;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,14 +51,24 @@ function isAlive(pid) {
   }
 }
 
-async function health() {
-  try {
-    const res = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(2000) });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
+const http = require('node:http');
+const https = require('node:https');
+
+function health() {
+  // Self-signed certs are expected here, so verification is skipped.
+  return new Promise((resolve) => {
+    const lib = HTTPS_ENABLED ? https : http;
+    const req = lib.get(`${BASE_URL}/api/health`, { rejectUnauthorized: false, timeout: 2000 }, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return resolve(null);
+        try { resolve(JSON.parse(data)); } catch { resolve(null); }
+      });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+  });
 }
 
 function printStatus(pid, healthData, startedByDaemon = Boolean(pid)) {
