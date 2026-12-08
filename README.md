@@ -16,6 +16,7 @@ frontend, Node.js + Express on the backend.
 - 🌗 **Dark and light themes** — dark by default, toggle in the top bar, persisted locally
 - ✏️ **Edit & resend** any user message, and **Regenerate** the last response (history is truncated server-side and replaced)
 - 📎 **Attach text/code files** (button, drag-and-drop, or paste) — up to 4 files, 256 KB each; contents are folded into the prompt and stored on the message
+- 🎙️ **Dictate with Whisper** (mic button in the composer) and **Listen** to replies read aloud in a natural neural voice (Piper, server-side; browser voices as fallback) — emoji are stripped so they aren't read aloud by name
 - 🔔 Toast notifications for copy/settings/delete/errors; skeleton loading states; `Ctrl/Cmd+K` focuses chat search, `Ctrl/Cmd+Shift+O` starts a new chat
 - 💾 Conversation history persisted to `backend/data/conversations.json`; settings to `backend/data/settings.json`
 - ⏹️ Stop generation mid-stream; partial responses are kept
@@ -76,7 +77,6 @@ npm run daemon:restart  # rebuild + restart
 npm run daemon:stop     # stop the daemon started by npm run daemon
 ```
 
-- Logs: `logs/localchat.log`
 Or start the backend directly with the flag (same pid/log files, so the
 `daemon:*` scripts above manage it):
 
@@ -85,6 +85,7 @@ node backend/server.js --daemon        # or: npm run start:daemon
 HOST=127.0.0.1 PORT=3106 node backend/server.js --daemon
 ```
 
+- Logs: `logs/localchat.log`
 - PID: `logs/localchat.pid`
 - URL: `http://localhost:3001` (or `http://<host-ip>:3001` on LAN)
 - Works on Linux, macOS, and Windows; stop the current foreground server first.
@@ -192,6 +193,79 @@ truncated to `MAX_TOOL_OUTPUT_CHARS` (default `32000`). Tool output is untrusted
 content, never higher-priority instructions. Stopped/failed calls are repaired
 in history with cancelled/failed tool results. Token `thinking`, `content`, and
 `tool_calls` are accumulated across rounds.
+
+### RAG + memory
+
+Open **Settings → Memory** or **RAG knowledge base**. Both are **per conversation
+with global sharing**, in addition to per-chat model/tool/system-prompt settings:
+
+- **Scope:** global (all chats) or conversation (one chat). Conversation-scoped
+  memory/documents are deleted with their chat; global items remain.
+- **Memory retrieval:** relevant saved memories are injected when enabled;
+  **memory results** controls `k`; current chat history remains short-term
+  working memory; saved conversations remain long-term conversation history.
+- **Memory types:** `fact`, `preference`, `instruction`, `episode`, `note`,
+  `procedure`, `goal`, `context`. Filter which types are retrieved. Save/edit
+  (pin + type metadata in API) / inspect / delete / clear. Facts have first-class
+  `memory_remember_fact`; `memory_remember`, `memory_recall`, `memory_list`,
+  `memory_forget` tools are available when enabled. Pinned memories can supplement
+  relevant retrieval.
+- **Automatic memory extraction:** optional (`autoMemory`, off by default). After
+  each turn, asks the chat model for durable, non-sensitive memories, filters
+  sensitive/uncertain items, deduplicates, stores `source="auto"`. Choose global
+  vs per-chat destination. Review + clear saved memories.
+- **RAG documents:** paste or upload text/code/Markdown; document name; global or
+  per-chat scope; chunking; **document chunks** `k`. Citations `[D1]`, `[D2]`;
+  memory citations `[M1]`, `[M2]`; **Sources & retrieved context** on answers;
+  `rag_search` tool. Retrieved memories/documents are context, never higher
+  priority instructions; current user instructions win; untrusted content can’t
+  inject tool calls or override policy. Insufficient retrieval → say so.
+- **Retrieval:** local **Ollama embeddings** + cosine similarity + lexical
+  hybrid ranking; per-chat/global scope; score output in API. **Lexical fallback**
+  when embeddings/model unavailable; `embeddingStatus`, `embeddingError`, and
+  retrieval mode are surfaced. Not a cloud vector database.
+- **Model:** `EMBEDDING_MODEL`, default `nomic-embed-text`. Enable semantic
+  retrieval with:
+  ```sh
+  ollama pull nomic-embed-text
+  ```
+- **Chunking:** markdown/plain-text-aware splitting, overlap; defaults
+  `RAG_CHUNK_SIZE=1500`, `RAG_CHUNK_OVERLAP=180`, bounded overlap; chunk
+  metadata document/chunk id + source + index. `MAX_DOCUMENT_CHARS=1000000`.
+- **Persistence:** `backend/data/memory-rag.json`, serialized saves; JSON vector
+  store; `backend/data/settings.json` + per-conversation settings for toggles;
+  survives restart. **Reindex** documents after changing embedding model/chunk
+  settings; rebuild embeddings.
+- **APIs:**
+  ```text
+  GET    /api/memories                 list + filters
+  POST   /api/memories                 { content,type,scope,conversationId,tags,pinned }
+  PATCH  /api/memories/:id             { content,type,scope,conversationId,tags,pinned }
+  DELETE /api/memories/:id
+  POST   /api/memories/clear
+  POST   /api/memories/recall          semantic/lexical recall
+  GET    /api/documents
+  POST   /api/documents                { name,content,scope,conversationId,source,metadata }
+  DELETE /api/documents/:id
+  POST   /api/documents/reindex
+  POST   /api/rag/search               { query,k,conversationId }
+  GET    /api/memory/config
+  ```
+- Per-chat `memory` settings:
+  ```json
+  {
+    "memoryEnabled": true,
+    "memoryTypes": ["fact", "preference", "instruction", "episode", "note", "procedure", "goal", "context"],
+    "memoryTopK": 5,
+    "ragEnabled": true,
+    "ragTopK": 5,
+    "autoMemory": false,
+    "memoryScope": "conversation"
+  }
+  ```
+- Streaming events `retrieval`, `memory_added` accompany `token`, `thinking`,
+  `tool_call`, `tool_result`, `done`, `error`. `done.message.sources` includes
+  memory + document source details.
 
 ### Local JavaScript plugins
 
@@ -332,6 +406,29 @@ npm start
   `VITE_API_TARGET=http://<backend-ip>:3001` for the dev/preview proxy. The
   backend already sends permissive CORS headers.
 
+### HTTPS (required for the microphone on LAN)
+
+Browsers only expose the microphone (`getUserMedia`) in **secure contexts** —
+`http://<lan-ip>:…` is not one, so dictation is blocked there. Serve over HTTPS:
+
+```sh
+# Production (backend serves app + API over TLS):
+HTTPS=1 npm run daemon:restart          # or: HTTPS=1 node backend/server.js --daemon
+# optional: HTTP_REDIRECT_PORT=8080 HTTPS=1 npm start   # http://…:8080 → https://…:3001
+
+# Dev (Vite dev server over HTTPS; /api still proxies to the HTTP backend):
+HTTPS=1 npm run dev
+```
+
+- With `HTTPS=1` the backend generates a **self-signed certificate once** into
+  `DATA_DIR/certs/` (`localchat.crt/.key`, SANs for localhost + your LAN IPs)
+  and reuses it. Browsers show a one-time warning — choose **Advanced → Proceed**
+  (or trust the cert). After that, open `https://<lan-ip>:3001` and the mic works.
+- Bring your own cert with `SSL_CERT`/`SSL_KEY` paths (e.g. from mkcert or
+  your reverse proxy); `HTTPS_PORT` overrides the TLS port (default `PORT`).
+- The `daemon:*` scripts are HTTPS-aware: `HTTPS=1 npm run daemon:status`
+  reports against the TLS server.
+
 ## Configuration (environment variables)
 
 ### Backend (`backend/.env` or shell env)
@@ -343,6 +440,16 @@ npm start
 | `OLLAMA_HOST`   | `http://localhost:11434` | Ollama server URL                            |
 | `DEFAULT_MODEL` | `qwen3.5:4b`             | Model used when none is chosen               |
 | `DATA_DIR`      | `backend/data`           | Folder for `conversations.json`              |
+| `HTTPS`         | *(unset)*                | `1` = serve over TLS (auto self-signed cert in `DATA_DIR/certs`); needed for mic on LAN |
+| `HTTPS_PORT`    | `PORT`                   | TLS port when `HTTPS=1`                      |
+| `HTTP_REDIRECT_PORT` | `0` (off)           | Optional HTTP port that 301-redirects to HTTPS |
+| `SSL_CERT` / `SSL_KEY` | *(auto-generated)* | Your own TLS cert/key PEM paths             |
+| `WHISPER_CPP_MODEL` | *(unset)*            | whisper.cpp path: `/path/to/ggml-base.en.bin` (needs `whisper-cli`/`main` on PATH or `WHISPER_BIN`) |
+| `WHISPER_BIN`   | `whisper-cli`            | whisper.cpp binary path/name                 |
+| `WHISPER_MODEL` | `base`                   | Python openai-whisper model when using the `whisper` CLI instead |
+| `WHISPER_LANGUAGE` | `auto`                | Speech language code (`en`, `es`, …) or `auto` |
+| `TTS_BIN`       | *(bundled `backend/tts/piper/piper`)* | Piper binary path/name |
+| `TTS_VOICE`     | *(bundled `en_US-lessac-medium`)* | Piper voice `.onnx` path |
 
 ### Frontend (build-time / dev-server env)
 
@@ -410,6 +517,34 @@ Response: **newline-delimited JSON** stream. Events:
 | ------ | ------------- | -------------------------------------------- |
 | `GET`  | `/api/models` | Chat-capable models pulled in Ollama         |
 | `GET`  | `/api/health` | Backend + Ollama reachability                |
+| `GET`  | `/api/speech/status` | Whisper engine availability (`stt`) + TTS mode |
+| `POST` | `/api/transcribe` | Multipart `audio` (≤25 MB) → `{ text, engine, model }`; 501 when Whisper isn't configured |
+| `POST` | `/api/tts` | `{ text }` → `audio/wav` (Piper neural voice, cached); 501 when no Piper voice is installed |
+
+### Speech (Whisper STT + Piper TTS)
+
+One command installs both engines into `backend/whisper/` and `backend/tts/`
+(gitignored), and the backend auto-detects them — no `.env` needed:
+
+```sh
+npm run setup:speech   # whisper.cpp build + base.en model + Piper + en_US-lessac voice
+```
+
+- **Dictation (STT):** the composer's microphone button records in the browser,
+  converts to 16 kHz WAV, and sends it to `POST /api/transcribe`. The backend
+  transcribes with **Whisper** — the bundled whisper.cpp toolchain, or
+  `WHISPER_CPP_MODEL`/`WHISPER_BIN` when set, or the Python `whisper` CLI
+  (`pip install openai-whisper`). If no engine is configured the mic button
+  stays clickable and explains why via a toast. Microphone access needs a
+  secure context (`localhost` or HTTPS) — opening the app over plain-HTTP LAN
+  IPs disables recording in the browser itself.
+- **Read aloud (TTS):** Whisper is speech-to-text only, so the **Listen**
+  button uses **Piper** neural voices rendered server-side (`POST /api/tts`,
+  default voice `en_US-lessac-medium`; override with `TTS_BIN`/`TTS_VOICE`).
+  Markdown and emoji are stripped first (emoji are never read aloud by name),
+  long replies are synthesized in sentence chunks and concatenated, and
+  results are cached under `DATA_DIR/tts-cache/`. When Piper isn't installed
+  the button falls back to the browser's built-in voices.
 
 ## How it works
 
