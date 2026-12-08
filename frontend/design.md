@@ -11,7 +11,7 @@
 
 ## 2. Design thesis
 
-LocalChat should feel like a **calm local-model workbench**: precise reading hierarchy, explicit model/context state, quiet controls, and restrained branding rather than a generic cloud-chat template.
+LocalChat should feel like a **warm local-model workbench** — a lamp-lit terminal desk, not a cloud SaaS clone: warm charcoal/paper surfaces, a single amber signal accent (local inference heat), serif display type on the empty state, monospace for model/tool/diagnostic data, and precise reading hierarchy over decoration.
 
 ### Design principles
 
@@ -19,26 +19,27 @@ LocalChat should feel like a **calm local-model workbench**: precise reading hie
 2. **Show real local state:** model, context window, memory retention, Ollama status, and streaming/thinking state use actual application data; no fabricated metrics, proof, or activity.
 3. **Progressive control:** common actions (new chat, send, think, stop, copy, search, settings) are immediate; advanced sampling controls live in a structured dialog.
 4. **Quiet instrumentation:** hairlines, semantic color, compact labels, and stable spacing replace decorative card piles; one accent marks action, selection, focus, and identity.
-5. **Full states and access:** empty, loading, streaming, error, unavailable-model, disabled, active, search-no-results, rename/delete, and responsive states remain functional; keyboard, contrast, labels, focus, long content, and reduced motion are explicit.
+5. **Legible tools:** tool calls render as first-class transcript objects — icon chip, human label, one-line argument summary, status pill, and structured results (search result lists, key/value rows) instead of raw JSON blobs.
+6. **Full states and access:** empty, loading, streaming, error, unavailable-model, disabled, active, search-no-results, rename/delete, and responsive states remain functional; keyboard, contrast, labels, focus, long content, and reduced motion are explicit.
 
 ### What this design is not
 
 - A generic cloud-SaaS template with fake testimonials, customer logos, usage metrics, or marketing hero content.
-- Promo/marketing card piles; suggested prompts are a minimal 2×2 grid of flat hairline cards (no shadow, glow, or imagery), while session configuration is a compact factual strip.
-- A decorative dark gradient/glow treatment; color communicates hierarchy, status, focus, or action.
+- Promo/marketing card piles; suggested prompts are full-width hairline rows with icon chips and a hover arrow (no shadow, glow, or imagery), built-in tools are listed as mono chips, and session configuration is a compact factual strip.
+- A decorative dark gradient/glow treatment or the generic blue-on-black cloud-chat palette; color communicates hierarchy, status, focus, or action.
 - A dense admin dashboard; advanced Ollama controls are progressively disclosed in Settings.
 
 ## 3. Visual system
 
 ### Brand mark
 
-- `frontend/public/logo.svg` and reusable `BrandMark`: rounded graphite square, geometric **L** (LocalChat), one blue **local-signal dot**.
+- `frontend/public/logo.svg` and reusable `BrandMark`: rounded warm-brown square, geometric **L** (LocalChat), one amber **local-signal dot**.
 - Consistent mark in sidebar, empty state, and browser favicon. No emoji, stock imagery, or generated bitmap.
 - Wordmark **LocalChat**; supporting line **Ollama workspace**.
 
 ### Typography
 
-- **Primary typeface:** system sans (`Inter` when installed, then `ui-sans-serif`, platform fonts); **monospace:** platform monospace for code, keys, numeric diagnostic values when needed.
+- **Primary typeface:** `Inter` (loaded in `index.html`) with system sans fallbacks; **display serif:** `Newsreader` (Georgia fallback) for the empty-state headline only; **monospace:** platform monospace for code, keys, model names, tool arguments/results, and numeric diagnostic values.
 - **Type scale:** body `15–16px`, UI `12–14px`, labels `11–12px`, chat title `14px`, empty title `27px`, section titles `13px`, settings title `19px`, markdown headings bounded relative to body.
 - **Rules:** line height `1.55–1.65`, reading measure `~800px`, sentence case except small uppercase metadata, weights `400/550/600/650`, restrained negative letter spacing only on display titles; truncation reserved for secondary metadata, not primary message content. Long words/code wrap or scroll without page overflow.
 
@@ -46,28 +47,28 @@ LocalChat should feel like a **calm local-model workbench**: precise reading hie
 
 | Token / role | Value | Purpose / usage |
 |---|---|---|
-| `--bg` | `#0a0c10` | Main canvas |
-| `--bg-subtle` | `#0f1218` | Topbar / modal chrome |
-| `--sidebar` | `#0d1016` | Navigation rail |
-| `--surface` | `#141821` | Composer, selected/popover surfaces |
-| `--surface-2` | `#1a1f2a` | Active rows / fields |
-| `--surface-hover` | `#202633` | Hover state |
-| `--border` | `#232a36` | Hairline separation |
-| `--border-strong` | `#323a4a` | Control outlines / stronger separation |
-| `--text` | `#f3f4f6` | Primary content |
-| `--text-secondary` | `#b7beca` | Secondary content |
-| `--muted` | `#818a99` | Metadata / hints; check contrast in rendered audit |
-| `--accent` | `#3b82f6` | Primary action, active selection, focus emphasis |
-| `--accent-hover` | `#2f74e6` | Primary hover |
-| `--accent-contrast` | `#07111f` | Text/icon color on accent-filled controls |
-| `--accent-soft` | `rgba(59,130,246,.12)` | Quiet accent background |
-| `--accent-border` | `rgba(59,130,246,.32)` | Accent outline |
-| `--focus` | `#7aa7ff` | Keyboard focus indicator |
-| `--success` | `#3fb984` | Connected status + confirmation |
-| `--error` | `#f07178` | Errors + destructive hover |
-| `--user-bubble` | `#1a2230` | User message bubble |
+| `--bg` | `#14110d` | Main canvas (warm charcoal) |
+| `--bg-subtle` | `#1b1712` | Topbar / modal chrome |
+| `--sidebar` | `#171310` | Navigation rail |
+| `--surface` | `#221c16` | Composer, selected/popover surfaces |
+| `--surface-2` | `#2c251d` | Active rows / fields |
+| `--surface-hover` | `#372f24` | Hover state |
+| `--border` | `#332b21` | Hairline separation |
+| `--border-strong` | `#4a3d2c` | Control outlines / stronger separation |
+| `--text` | `#f6efe3` | Primary content |
+| `--text-secondary` | `#d3c5ae` | Secondary content |
+| `--muted` | `#a08e73` | Metadata / hints |
+| `--accent` | `#e9a13b` | Amber signal: primary action, active selection, focus emphasis |
+| `--accent-hover` | `#f2b355` | Primary hover |
+| `--accent-contrast` | `#241703` | Text/icon color on accent-filled controls |
+| `--accent-soft` | `rgba(233,161,59,.13)` | Quiet accent background |
+| `--accent-border` | `rgba(233,161,59,.4)` | Accent outline |
+| `--focus` | `#f6c26b` | Keyboard focus indicator |
+| `--success` | `#7fb069` | Connected status + confirmation |
+| `--error` | `#e8745f` | Errors + destructive hover |
+| `--user-bubble` | `#2e261b` | User message bubble |
 
-Dark is the default (`color-scheme: dark`); a top-bar toggle switches to the light theme (`:root[data-theme='light']`: `#f9f9f9` canvas, white surfaces, `#171717` text, same accent role), persisted in `localStorage` and applied before first paint from `index.html`. Syntax-highlight token colors have per-theme values; KaTeX inherits text color in both.
+Dark is the default (`color-scheme: dark`); a top-bar toggle switches to the light theme (`:root[data-theme='light']`: warm paper `#faf6ee` canvas, cream surfaces, `#241c11` text, deepened amber accent `#a86a12`), persisted in `localStorage` and applied before first paint from `index.html`. Syntax-highlight token colors have per-theme values; KaTeX inherits text color in both.
 
 ### Layout and spacing
 
@@ -100,7 +101,7 @@ Dark is the default (`color-scheme: dark`); a top-bar toggle switches to the lig
 | Conversation list | Resume / manage history | Search, date groups, relative time, active row, rename current, confirm delete; no nested interactive content; long titles truncate |
 | System + generation settings | Per-chat or new-chat defaults | Labels + help; numeric validation server-side; context/RAM/system prompt prominent; save/reset/save-as-defaults; error display; Escape/overlay close |
 | Feedback | Streaming, reasoning, copy, error | Typing, streaming cursor, collapsible reasoning, inline alerts, stopped/partial preserved; conversation state restored safely |
-| Empty state | No messages | Actual model/context/RAM; product-specific prompts in a 2×2 flat card grid; model-list errors; no invented content |
+| Empty state | No messages | Actual model/context/RAM; product-specific prompts as flat rows; built-in tool chips; model-list errors; no invented content |
 | Theme | Dark default, light on demand | Top-bar Sun/Moon toggle; `localStorage` persistence; pre-paint init script; both themes audited for contrast |
 | Attachments | Text/code files on a user turn (button, drag-and-drop, paste) | Client gates type/size (binary sniff, 256 KB, max 4) with toasts; server re-validates (262,144 chars/file); stored on the message and folded into the Ollama prompt as named blocks; shown as chips with expandable content |
 | Edit / regenerate | Revise a user message or redo the last reply | Inline editor on user turns (attachments kept); regenerate on the last assistant turn; server truncates at `editFromIndex` and re-appends, client truncates identically and reloads server truth if the request fails pre-flight |
@@ -128,7 +129,7 @@ Dark is the default (`color-scheme: dark`); a top-bar toggle switches to the lig
 
 - **User goal:** Ask or refine; inspect output; resume prior work; control local model behavior.
 - **Primary hierarchy:** current request/answer first; model + chat context second; history/navigation third; advanced settings on demand; branding minimal.
-- **Layout:** persistent sidebar + reading column + bottom composer; empty state uses factual session strip + minimal prompt cards; active chat uses sequential turns — user bubble right-aligned, assistant text plain left-aligned with hover actions (copy/edit/regenerate), not nested cards. Message avatars were removed in favour of this cleaner transcript rhythm; the brand mark lives in the sidebar and empty state.
+- **Layout:** persistent sidebar + reading column + bottom composer; empty state uses serif headline + factual session strip + prompt rows + built-in tool chips; active chat uses sequential turns — user bubble right-aligned, assistant text plain left-aligned with hover actions (copy/edit/regenerate), not nested cards. Message avatars were removed in favour of this cleaner transcript rhythm; the brand mark lives in the sidebar and empty state.
 - **Primary action:** Send; secondary per message Copy; per conversation Think; Stop while streaming.
 - **States to support:** no conversations, search empty, no models, Ollama unavailable, model missing, empty chat, streaming, reasoning, error, stopped/partial, copy success, rename, delete confirm, settings invalid/saved, long content, narrow screens, light theme, editing a message, attached files (chips/preview), loading skeletons, drag-over composer.
 
@@ -145,8 +146,8 @@ Dark is the default (`color-scheme: dark`); a top-bar toggle switches to the lig
 
 ## 9. Decisions and open questions
 
-- **Decision:** Graphite + single blue accent — **Reason:** readable long-form output and quiet local-model tooling without cloud SaaS decoration.
-- **Decision:** Geometric `L` + signal dot logo — **Reason:** product-specific identity using no external assets and no claimed official Ollama branding.
+- **Decision:** Warm charcoal/paper + single amber signal accent — **Reason:** local inference has a specific feel (your own machine, warm and private); amber on warm neutrals reads as lamp/terminal light and separates LocalChat from the generic blue-on-black cloud-chat template without sacrificing long-form readability. (Supersedes the earlier graphite + blue decision.)
+- **Decision:** Geometric `L` + amber signal dot logo — **Reason:** product-specific identity using no external assets and no claimed official Ollama branding; the dot carries the amber accent into the favicon.
 - **Decision:** Minimal flat prompt cards instead of list rows — **Reason:** matches the premium-chat convention users expect (ChatGPT-style suggestions) while hairline borders, no shadow/glow/imagery, and the factual session strip keep it quiet and product-specific. (Supersedes the earlier list-row decision.)
 - **Decision:** System + per-chat settings split — **Reason:** quick per-message Think stays in composer; slower Ollama configuration remains structured.
 - **No open questions.**

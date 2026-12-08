@@ -138,33 +138,43 @@ context, generation settings, model, and enabled tools remain isolated from
 other chats. Only models that support Ollama tool calling can actually invoke
 tools. Models without tool support can still chat normally.
 
-Built-in tools:
+Built-in tools (no API keys needed):
 
-- **`web_search`** — query current web results with titles, URLs, and snippets;
-  the assistant is instructed to cite sources. `max_results` is limited to 10.
-- **`web_fetch`** — read one web page through Ollama’s web fetch API.
-- **`current_time`** — current time, optionally in an IANA timezone.
+- **`web_search`** — current web results with titles, URLs, and snippets via
+  **DuckDuckGo by default**. Optional `freshness` (`day|week|month|year`) and
+  `max_results` (1–10). If DuckDuckGo bot-challenges the server's network, it
+  falls back automatically (Bing HTML, then the DuckDuckGo Instant Answer API)
+  and the response reports which provider actually answered. Cite sources.
+- **`web_fetch`** — read one public web page directly (HTML → text, links
+  extracted). Public hosts only — localhost/private IPs are refused (SSRF guard).
+- **`calculator`** — safe arithmetic evaluator (`+ - * / % **`, parentheses,
+  `sqrt/abs/floor/ceil/round/min/max`, `pi/e/tau`); no `eval`.
+- **`weather`** — current conditions + up to 7-day forecast from Open-Meteo.
+- **`github_repo`** — public GitHub repo stats (stars, forks, language, license…).
+- **`wikipedia_lookup`** — Wikipedia article summary by title.
+- **`current_time`** — current date/time, optionally in an IANA timezone.
 
 Web search providers (restart after changing server env):
 
 ```sh
-# Recommended: Ollama web search / fetch
-OLLAMA_API_KEY=...
+# Default: DuckDuckGo — no key needed, nothing to configure.
 
-# Or Brave Search
+# Optional: Brave Search
 WEB_SEARCH_PROVIDER=brave
 BRAVE_SEARCH_API_KEY=...
 
-# Or Tavily
+# Optional: Tavily
 WEB_SEARCH_PROVIDER=tavily
 TAVILY_API_KEY=...
+
+# Optional: Ollama hosted search/fetch
+WEB_SEARCH_PROVIDER=ollama
+OLLAMA_API_KEY=...
 ```
 
-Set `WEB_SEARCH_PROVIDER=ollama`, `brave`, or `tavily` explicitly if desired.
-Ollama is the default and uses `https://ollama.com/api/web_search` +
-`/api/web_fetch` with `OLLAMA_API_KEY`. `OLLAMA_WEB_SEARCH_URL`,
-`OLLAMA_WEB_FETCH_URL`, `BRAVE_SEARCH_URL`, and `TAVILY_SEARCH_URL` can override
-endpoints. No search key is bundled.
+`WEB_FETCH_PROVIDER=ollama` restores Ollama's hosted fetch; direct fetching is
+the default. `OLLAMA_WEB_SEARCH_URL`, `OLLAMA_WEB_FETCH_URL`,
+`BRAVE_SEARCH_URL`, and `TAVILY_SEARCH_URL` can override endpoints.
 
 **Ollama agent loop:** for models with `tools`, LocalChat forwards enabled
 schemas, receives `assistant.tool_calls`, executes calls, appends `role="tool"`

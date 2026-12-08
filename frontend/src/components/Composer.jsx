@@ -167,13 +167,14 @@ export default function Composer({
           <div className="composer-actions-left">
             <button
               type="button"
-              className="composer-tool-btn"
+              className="composer-tool-btn attach-btn"
               onClick={() => fileInputRef.current?.click()}
               disabled={streaming}
               title="Attach text or code files"
               aria-label="Attach files"
             >
               <Paperclip size={17} aria-hidden="true" />
+              <span className="attach-label">Attach</span>
             </button>
             <input
               ref={fileInputRef}

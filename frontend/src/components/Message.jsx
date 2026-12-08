@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, FileText, Pencil, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Check, Copy, ExternalLink, FileText, Loader2, Pencil, RotateCcw, Square } from 'lucide-react';
 import Markdown from './Markdown.jsx';
+import BrandMark from './BrandMark.jsx';
 import { formatFileSize, textFileSize } from '../lib/chat.js';
+import { humanizeToolKey, summarizeToolArgs, toolMetaFor } from '../lib/toolMeta.js';
 
 function Typing() {
   return (
@@ -146,22 +148,106 @@ function formatToolValue(value) {
 function toolName(call) { return call?.name || call?.function?.name || 'tool'; }
 function toolArguments(call) { return call?.arguments ?? call?.function?.arguments ?? {}; }
 
+function toolStatusMeta(status) {
+  switch (status) {
+    case 'running': return { label: 'Running', Icon: Loader2, className: 'running' };
+    case 'error': return { label: 'Failed', Icon: AlertTriangle, className: 'error' };
+    case 'stopped': return { label: 'Stopped', Icon: Square, className: 'stopped' };
+    default: return { label: 'Done', Icon: Check, className: 'done' };
+  }
+}
+
+function tryParseJson(text) {
+  if (typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+  try { return JSON.parse(trimmed); } catch { return null; }
+}
+
+function resultHost(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
+}
+
+function ToolResultBody({ raw }) {
+  const parsed = tryParseJson(raw);
+
+  // Search results render as a real result list, not a JSON blob.
+  if (parsed && Array.isArray(parsed.results) && parsed.results.length > 0) {
+    return (
+      <ul className="tool-result-list">
+        {parsed.results.slice(0, 10).map((r, i) => (
+          <li key={`${r.url || r.title}-${i}`}>
+            <a href={r.url} target="_blank" rel="noreferrer noopener">
+              <span className="tool-result-title">{r.title || r.url}</span>
+              <ExternalLink size={12} aria-hidden="true" className="tool-result-ext" />
+            </a>
+            {resultHost(r.url) ? <span className="tool-result-host">{resultHost(r.url)}</span> : null}
+            {r.content ? <p>{r.content}</p> : null}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  // Plain object results (weather, calculator, github…) render as key/value rows,
+  // flattening one level of nesting (weather.current.temperature_c etc).
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const entries = [];
+    for (const [key, value] of Object.entries(parsed)) {
+      if (value === null || value === undefined || value === '') continue;
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        for (const [subKey, subValue] of Object.entries(value)) {
+          if (subValue === null || subValue === undefined || subValue === '') continue;
+          entries.push([`${key}.${subKey}`, subValue]);
+        }
+      } else {
+        entries.push([key, value]);
+      }
+    }
+    if (entries.length > 0) {
+      return (
+        <dl className="tool-kv">
+          {entries.slice(0, 16).map(([key, value]) => (
+            <div className="tool-kv-row" key={key}>
+              <dt>{humanizeToolKey(key)}</dt>
+              <dd>{Array.isArray(value) ? value.map((v) => formatToolValue(v)).join(', ') : formatToolValue(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      );
+    }
+  }
+
+  return <pre>{formatToolValue(parsed ?? raw)}</pre>;
+}
+
 function ToolCalls({ calls = [] }) {
   if (!calls.length) return null;
   return (
     <div className="tool-calls" aria-label="Tool calls">
       {calls.map((call, i) => {
+        const name = toolName(call);
+        const { label, Icon } = toolMetaFor(name);
         const args = toolArguments(call);
         const result = call.result || call.content || '';
-        const status = call.status || (result ? 'done' : 'requested');
+        const status = call.status || (result ? 'done' : 'running');
+        const Status = toolStatusMeta(status);
+        const summary = summarizeToolArgs(name, args);
         return (
-          <details className={`tool-call ${call.error || status === 'error' ? 'error' : ''}`} key={call.id || `${toolName(call)}-${i}`} open={status === 'running'}>
+          <details className={`tool-call ${Status.className}`} key={call.id || `${name}-${i}`} open={status === 'running'}>
             <summary>
-              <span className="tool-call-name">{toolName(call)}</span>
-              <span className="tool-call-status">{status}</span>
+              <span className="tool-chip" aria-hidden="true"><Icon size={15} /></span>
+              <span className="tool-call-text">
+                <span className="tool-call-name">{label}</span>
+                {summary ? <span className="tool-call-summary" title={summary}>{summary}</span> : null}
+              </span>
+              <span className={`tool-status-pill ${Status.className}`}>
+                <Status.Icon size={12} aria-hidden="true" className={status === 'running' ? 'spin' : undefined} />
+                {Status.label}
+              </span>
             </summary>
             {formatToolValue(args) ? <pre className="tool-call-args">{formatToolValue(args)}</pre> : null}
-            {result ? <pre className="tool-call-result">{result}</pre> : null}
+            {result ? <div className="tool-call-result"><ToolResultBody raw={result} /></div> : null}
           </details>
         );
       })}
@@ -195,10 +281,18 @@ function AssistantMessage({ message, isLastAssistant, busy, onRegenerate, notify
   }
 
   const showActions = !message.streaming && Boolean(message.content || message.error);
+  const sentAt = message.createdAt
+    ? new Date(message.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : '';
 
   return (
     <article className="message assistant">
       <span className="sr-only">Assistant response:</span>
+      <div className="assistant-id">
+        <BrandMark size={20} />
+        <span>LocalChat</span>
+        {sentAt ? <time dateTime={message.createdAt}>{sentAt}</time> : null}
+      </div>
 
       {message.thinking ? (
         <details className="thinking">

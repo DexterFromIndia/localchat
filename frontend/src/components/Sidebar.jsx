@@ -57,6 +57,7 @@ export default function Sidebar({
           onChange={(e) => onQueryChange(e.target.value)}
           aria-label="Search chats"
         />
+        <kbd className="search-kbd" aria-hidden="true">Ctrl K</kbd>
       </label>
 
       <nav className="conversations" aria-label="Conversations" aria-busy={loadingConversations || undefined}>

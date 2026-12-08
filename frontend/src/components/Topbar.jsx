@@ -60,6 +60,7 @@ export default function Topbar({
         </button>
 
         <div className="model-picker">
+          <span className={`model-dot ${model ? 'on' : ''}`} aria-hidden="true" />
           <Cpu size={15} aria-hidden="true" />
           <select
             value={model}

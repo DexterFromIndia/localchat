@@ -381,6 +381,7 @@ export default function App() {
           content: payloadContent,
           model: model || undefined,
           think: thinking,
+          enabledTools: settings.enabledTools || [],
           ...(sendAttachments.length > 0 ? { attachments: sendAttachments } : {}),
           ...(editFromIndex != null ? { editFromIndex } : {}),
         }),
@@ -656,7 +657,7 @@ export default function App() {
                   <span className="sr-only">Loading conversation…</span>
                 </>
               ) : messages.length === 0 ? (
-                <EmptyState onPick={pickPrompt} model={model} modelsError={modelsError} settings={settings} />
+                <EmptyState onPick={pickPrompt} model={model} modelsError={modelsError} settings={settings} availableTools={availableTools} />
               ) : (
                 messages.map((m, i) => (
                   <Message

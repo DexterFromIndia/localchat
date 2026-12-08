@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { toolMetaFor } from '../lib/toolMeta.js';
 
 function NumberSetting({ id, label, hint, value, onChange, min, max, step = 1, suffix }) {
   return (
@@ -91,10 +92,16 @@ export default function SettingsModal({
 
   function toggleTool(name, checked) {
     setDraft((prev) => {
+      // '*' means every tool is on; unchecking one expands to an explicit list minus it.
       const current = Array.isArray(prev.enabledTools) ? prev.enabledTools : [];
-      const next = checked ? [...new Set([...current, name])] : current.filter((toolName) => toolName !== name);
+      const base = current.includes('*') ? availableTools.map((t) => t.name) : current;
+      const next = checked ? [...new Set([...base, name])] : base.filter((toolName) => toolName !== name);
       return { ...prev, enabledTools: next };
     });
+  }
+
+  function setAllTools(names) {
+    setDraft((prev) => ({ ...prev, enabledTools: names }));
   }
 
   return (
@@ -243,7 +250,11 @@ export default function SettingsModal({
           <section className="settings-section tools-section">
             <div className="section-heading">
               <h3>Tools &amp; plugins</h3>
-              <button type="button" className="btn-secondary btn-small" onClick={onReloadTools}>Reload</button>
+              <span className="tools-section-actions">
+                <button type="button" className="btn-secondary btn-small" onClick={() => setAllTools(availableTools.map((t) => t.name))}>Enable all</button>
+                <button type="button" className="btn-secondary btn-small" onClick={() => setAllTools([])}>None</button>
+                <button type="button" className="btn-secondary btn-small" onClick={onReloadTools}>Reload</button>
+              </span>
             </div>
             <p className="setting-help">
               Enabled tools are available to models that support Ollama tool calling. Tool output is treated as untrusted content.
@@ -252,13 +263,16 @@ export default function SettingsModal({
 
             <div className="tool-list" aria-label="Available tools">
               {availableTools.length === 0 ? <p className="muted small">No tools registered.</p> : availableTools.map((tool) => {
-                const checked = (draft.enabledTools || []).includes(tool.name);
+                const allOn = (draft.enabledTools || []).includes('*');
+                const checked = allOn || (draft.enabledTools || []).includes(tool.name);
+                const { label, Icon } = toolMetaFor(tool.name);
                 return (
                   <label className={`tool-toggle ${checked ? 'enabled' : ''}`} key={tool.name} title={tool.description}>
                     <input type="checkbox" checked={checked} onChange={(e) => toggleTool(tool.name, e.target.checked)} />
+                    <span className="tool-toggle-icon" aria-hidden="true"><Icon size={16} /></span>
                     <span className="tool-toggle-body">
                       <span className="tool-toggle-heading">
-                        <strong>{tool.name}</strong>
+                        <strong>{label}<span className="tool-toggle-raw"> · {tool.name}</span></strong>
                         <span className="tool-source">{tool.source || 'plugin'}{tool.server ? ` · ${tool.server}` : ''}</span>
                       </span>
                       <span className="tool-description">{tool.description}</span>
@@ -271,8 +285,8 @@ export default function SettingsModal({
             <details className="plugin-setup">
               <summary>Web search, MCP servers, local plugins</summary>
               <div className="plugin-setup-body">
-                <p><strong>Web search:</strong> enable <code>web_search</code> / <code>web_fetch</code>. Default provider is Ollama; set <code>OLLAMA_API_KEY</code>, or choose <code>WEB_SEARCH_PROVIDER=brave</code> with <code>BRAVE_SEARCH_API_KEY</code>, or <code>WEB_SEARCH_PROVIDER=tavily</code> with <code>TAVILY_API_KEY</code>.</p>
-                <p><strong>Provider status:</strong> {toolsInfo.webSearchProvider || 'not checked'}{toolsInfo.ollamaApiKeyConfigured || toolsInfo.braveSearchConfigured || toolsInfo.tavilySearchConfigured ? ' · key configured' : ' · no search key configured'}</p>
+                <p><strong>Web search:</strong> runs on DuckDuckGo by default — no API key. If DuckDuckGo rate-limits this network it falls back automatically. Optional providers: <code>WEB_SEARCH_PROVIDER=brave</code> with <code>BRAVE_SEARCH_API_KEY</code>, <code>=tavily</code> with <code>TAVILY_API_KEY</code>, or <code>=ollama</code> with <code>OLLAMA_API_KEY</code> (server env, restart after changing).</p>
+                <p><strong>Provider status:</strong> search = <code>{toolsInfo.webSearchProvider || 'duckduckgo'}</code>{(toolsInfo.webSearchProvider || 'duckduckgo') === 'duckduckgo' ? ' · no key needed' : toolsInfo.ollamaApiKeyConfigured || toolsInfo.braveSearchConfigured || toolsInfo.tavilySearchConfigured ? ' · key configured' : ' · key NOT configured'} · fetch = <code>{toolsInfo.webFetchProvider || 'direct'}</code></p>
                 <p><strong>MCP config:</strong> <code>{toolsInfo.mcpConfigPath || 'backend/mcp.json'}</code>. Add <code>mcpServers</code> entries for stdio <code>command</code>/<code>args</code>/<code>env</code> or HTTP <code>url</code>/<code>headers</code>, then Reload.</p>
                 <p><strong>JS plugins:</strong> add <code>.js</code> / <code>.mjs</code> modules in <code>{toolsInfo.pluginsDir || 'backend/plugins'}</code>, then Reload. Server-side plugins are trusted administrator code.</p>
               </div>
