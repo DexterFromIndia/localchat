@@ -2,6 +2,17 @@
 // relative times, and attachment limits (mirrored server-side in
 // backend/server.js — keep the two in sync).
 
+export const MEMORY_TYPES = ['fact', 'preference', 'instruction', 'episode', 'note', 'procedure', 'goal', 'context'];
+export const MEMORY_DEFAULTS = {
+  memoryEnabled: true,
+  memoryTypes: [...MEMORY_TYPES],
+  memoryTopK: 5,
+  ragEnabled: true,
+  ragTopK: 5,
+  autoMemory: false,
+  memoryScope: 'conversation',
+};
+
 export const SETTINGS_DEFAULTS = {
   systemPrompt: '',
   numCtx: 8192,
@@ -13,12 +24,13 @@ export const SETTINGS_DEFAULTS = {
   repeatPenalty: 1.1,
   seed: -1,
   enabledTools: [],   // built-in / MCP / local plugin tools enabled for this chat
+  memory: { ...MEMORY_DEFAULTS },
 };
 
 export const MODEL_SETTING_KEYS = ['numCtx', 'keepAlive', 'temperature', 'topP', 'topK', 'numPredict', 'repeatPenalty', 'seed'];
 
 export function cloneSettings(settings) {
-  return { ...SETTINGS_DEFAULTS, ...(settings || {}) };
+  return { ...SETTINGS_DEFAULTS, ...(settings || {}), memory: { ...MEMORY_DEFAULTS, ...(settings?.memory || {}) } };
 }
 
 export function modelSettingsPayload(settings) {
@@ -33,6 +45,7 @@ export function settingsFromConversation(conv, defaults = SETTINGS_DEFAULTS) {
     ...(conv?.settings || {}),
     systemPrompt: typeof conv?.systemPrompt === 'string' ? conv.systemPrompt : (defaults.systemPrompt || ''),
     enabledTools: Array.isArray(conv?.enabledTools) ? conv.enabledTools : (defaults.enabledTools || []),
+    memory: { ...MEMORY_DEFAULTS, ...(defaults.memory || {}), ...(conv?.memory || {}) },
   };
 }
 

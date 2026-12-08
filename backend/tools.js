@@ -6,6 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
+import { addMemory, forgetMemory, listMemories, retrieveMemories, retrieveRagChunks, MEMORY_TYPES } from './memory.js';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export const MAX_TOOL_OUTPUT_CHARS = Number(process.env.MAX_TOOL_OUTPUT_CHARS) || 32_000;
@@ -900,9 +902,57 @@ async function loadLocalPlugins() {
 // Registry API
 // ---------------------------------------------------------------------------
 
+function registerMemoryTools() {
+  registerTool({
+    name: 'memory_remember',
+    description: 'Store a durable user memory. type can be fact, preference, instruction, episode, note, procedure, goal, context. scope global or conversation.',
+    parameters: { type: 'object', properties: { content: { type: 'string' }, type: { type: 'string', enum: MEMORY_TYPES }, scope: { type: 'string', enum: ['global', 'conversation'] }, tags: { type: 'array', items: { type: 'string' } }, pinned: { type: 'boolean' } }, required: ['content'], additionalProperties: false },
+    execute: async (args = {}, context = {}) => {
+      const scope = args.scope === 'conversation' ? 'conversation' : 'global';
+      return await addMemory({ content: args.content, type: args.type || 'note', scope, conversationId: scope === 'conversation' ? context.conversationId : null, tags: args.tags, pinned: args.pinned, source: 'tool' });
+    },
+  }, { source: 'builtin' });
+
+  registerTool({
+    name: 'memory_remember_fact',
+    description: 'Store a durable fact. Use memory_remember for preferences, episodes, notes, procedures, goals, instructions.',
+    parameters: { type: 'object', properties: { content: { type: 'string' }, scope: { type: 'string', enum: ['global', 'conversation'] }, tags: { type: 'array', items: { type: 'string' } } }, required: ['content'], additionalProperties: false },
+    execute: async (args = {}, context = {}) => { const scope = args.scope === 'conversation' ? 'conversation' : 'global'; return await addMemory({ content: args.content, type: 'fact', scope, conversationId: scope === 'conversation' ? context.conversationId : null, tags: args.tags, source: 'tool' }); },
+  }, { source: 'builtin' });
+
+  registerTool({
+    name: 'memory_recall',
+    description: 'Recall relevant persistent memories, optionally filtered by type.',
+    parameters: { type: 'object', properties: { query: { type: 'string' }, type: { type: 'string', enum: MEMORY_TYPES }, k: { type: 'integer', minimum: 1, maximum: 50 }, types: { type: 'array', items: { type: 'string', enum: MEMORY_TYPES } } }, required: ['query'], additionalProperties: false },
+    execute: async (args = {}, context = {}) => await retrieveMemories(args.query, { conversationId: context.conversationId, k: args.k || 5, types: args.types || (args.type ? [args.type] : MEMORY_TYPES) }),
+  }, { source: 'builtin' });
+
+  registerTool({
+    name: 'memory_list',
+    description: 'List persistent memories visible to this chat.',
+    parameters: { type: 'object', properties: { type: { type: 'string', enum: MEMORY_TYPES }, scope: { type: 'string', enum: ['global', 'conversation'] }, query: { type: 'string' } }, additionalProperties: false },
+    execute: async (args = {}, context = {}) => listMemories({ conversationId: context.conversationId, type: args.type, scope: args.scope, query: args.query || '' }),
+  }, { source: 'builtin' });
+
+  registerTool({
+    name: 'memory_forget',
+    description: 'Forget a memory by id or matching query.',
+    parameters: { type: 'object', properties: { id: { type: 'string' }, query: { type: 'string' }, type: { type: 'string', enum: MEMORY_TYPES } }, additionalProperties: false },
+    execute: async (args = {}, context = {}) => ({ removed: await forgetMemory({ id: args.id, query: args.query, type: args.type, conversationId: context.conversationId }) }),
+  }, { source: 'builtin' });
+
+  registerTool({
+    name: 'rag_search',
+    description: 'Search retrieved documents/knowledge base for relevant excerpts. Returns source names + chunk ids + content.',
+    parameters: { type: 'object', properties: { query: { type: 'string' }, k: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['query'], additionalProperties: false },
+    execute: async (args = {}, context = {}) => await retrieveRagChunks(args.query, { conversationId: context.conversationId, k: args.k || 5 }),
+  }, { source: 'builtin' });
+}
+
 export async function initializeTools() {
   if (initialized) return;
   registerBuiltins();
+  registerMemoryTools();
   await loadLocalPlugins();
   await connectMcpServers();
   initialized = true;
@@ -911,6 +961,7 @@ export async function initializeTools() {
 export async function reloadTools() {
   await shutdownTools({ keepInitialized: true });
   registerBuiltins();
+  registerMemoryTools();
   await loadLocalPlugins();
   await connectMcpServers();
   initialized = true;

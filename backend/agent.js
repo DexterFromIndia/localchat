@@ -59,8 +59,11 @@ export async function runOllamaAgent(conv, {
   signal,
   persist = async () => {},
   ollamaHost,
+  additionalSystemMessages = [],
+  responseMetadata = {},
 }) {
   const ollamaTools = getOllamaTools(enabledTools);
+  const initialMessageCount = conv.messages.length;
   let totalContent = '';
   let totalThinking = '';
   const totalToolCalls = [];
@@ -142,6 +145,7 @@ export async function runOllamaAgent(conv, {
   const toolInstructions = toolSystemInstructions(enabledTools);
   if (toolInstructions) workingMessages.push({ role: 'system', content: toolInstructions });
   if (typeof conv.systemPrompt === 'string' && conv.systemPrompt.trim()) workingMessages.push({ role: 'system', content: conv.systemPrompt.trim() });
+  for (const extraSystemMessage of additionalSystemMessages) { if (typeof extraSystemMessage === 'string' && extraSystemMessage.trim()) workingMessages.push({ role: 'system', content: extraSystemMessage }); }
   for (const message of conv.messages) { const converted = toOllamaMessage(message); if (converted) workingMessages.push(converted); }
 
   let rounds = 0;
@@ -212,10 +216,12 @@ export async function runOllamaAgent(conv, {
     throw err;
   }
 
-  const finalMessage = { role: 'assistant', content: totalContent, createdAt: now() }; // display synthesis for NDJSON `done`; canonical conversation has per-round messages
+  const finalMessage = { role: 'assistant', content: totalContent, createdAt: now(), ...responseMetadata }; // display synthesis for NDJSON `done`; canonical conversation has per-round messages
   if (totalThinking) finalMessage.thinking = totalThinking;
   if (totalToolCalls.length) finalMessage.toolCalls = totalToolCalls;
-  return { message: finalMessage, content: totalContent, thinking: totalThinking, toolCalls: totalToolCalls, rounds };
+  const lastConversationAssistant = [...conv.messages.slice(initialMessageCount)].reverse().find((m) => m.role === 'assistant');
+  if (lastConversationAssistant && Object.keys(responseMetadata).length > 0) { Object.assign(lastConversationAssistant, responseMetadata); await persist(); }
+  return { message: finalMessage, content: totalContent, thinking: totalThinking, toolCalls: totalToolCalls, rounds, ...responseMetadata };
 }
 
 function repairDanglingToolCalls(messages, reason) {

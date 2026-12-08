@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { toolMetaFor } from '../lib/toolMeta.js';
+import MemoryRagPanel from './MemoryRagPanel.jsx';
 
 function NumberSetting({ id, label, hint, value, onChange, min, max, step = 1, suffix }) {
   return (
@@ -36,6 +37,16 @@ export default function SettingsModal({
   availableTools = [],
   toolsInfo = {},
   onReloadTools,
+  memories = [],
+  documents = [],
+  memoryInfo = {},
+  onAddMemory,
+  onUpdateMemory,
+  onDeleteMemory,
+  onClearMemories,
+  onAddDocument,
+  onDeleteDocument,
+  onReindexDocuments,
   error,
 }) {
   const panelRef = useRef(null);
@@ -292,6 +303,22 @@ export default function SettingsModal({
               </div>
             </details>
           </section>
+
+          <MemoryRagPanel
+            value={draft.memory || {}}
+            onChange={(patch) => update('memory', { ...(draft.memory || {}), ...patch })}
+            activeChat={activeChat}
+            memories={memories}
+            documents={documents}
+            memoryInfo={memoryInfo}
+            onAddMemory={onAddMemory}
+            onUpdateMemory={onUpdateMemory}
+            onDeleteMemory={onDeleteMemory}
+            onClearMemories={onClearMemories}
+            onAddDocument={onAddDocument}
+            onDeleteDocument={onDeleteDocument}
+            onReindexDocuments={onReindexDocuments}
+          />
         </div>
 
         {error ? <p className="error settings-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /> {error}</p> : null}
