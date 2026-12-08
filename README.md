@@ -77,6 +77,14 @@ npm run daemon:stop     # stop the daemon started by npm run daemon
 ```
 
 - Logs: `logs/localchat.log`
+Or start the backend directly with the flag (same pid/log files, so the
+`daemon:*` scripts above manage it):
+
+```sh
+node backend/server.js --daemon        # or: npm run start:daemon
+HOST=127.0.0.1 PORT=3106 node backend/server.js --daemon
+```
+
 - PID: `logs/localchat.pid`
 - URL: `http://localhost:3001` (or `http://<host-ip>:3001` on LAN)
 - Works on Linux, macOS, and Windows; stop the current foreground server first.

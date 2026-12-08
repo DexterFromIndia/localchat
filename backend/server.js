@@ -5,6 +5,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { runOllamaAgent } from './agent.js';
@@ -76,6 +77,61 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
+
+// --- --daemon flag ----------------------------------------------------------------
+// `node backend/server.js --daemon` re-executes detached, using the same
+// logs/localchat.log + logs/localchat.pid as scripts/daemon.js, so
+// `npm run daemon:stop|status|restart` manage it too.
+if (process.argv.includes('--daemon') && process.env.LOCALCHAT_DAEMON !== '1') {
+  const rootDir = path.join(__dirname, '..');
+  const logsDir = process.env.LOCALCHAT_LOG_DIR || path.join(rootDir, 'logs');
+  const pidPath = path.join(logsDir, 'localchat.pid');
+  const logPath = path.join(logsDir, 'localchat.log');
+  fs.mkdirSync(logsDir, { recursive: true });
+
+  let existingPid = null;
+  try {
+    const value = Number(fs.readFileSync(pidPath, 'utf8').trim());
+    if (Number.isInteger(value) && value > 0) existingPid = value;
+  } catch { /* no pid file yet */ }
+  let alreadyRunning = false;
+  if (existingPid) {
+    try { process.kill(existingPid, 0); alreadyRunning = true; }
+    catch (err) { if (err.code === 'EPERM') alreadyRunning = true; }
+  }
+  if (alreadyRunning) {
+    console.log(`LocalChat is already running (PID ${existingPid}). Logs: ${logPath}`);
+    process.exit(0);
+  }
+
+  const logFd = fs.openSync(logPath, 'a');
+  const childArgs = process.argv.slice(2).filter((a) => a !== '--daemon');
+  let child;
+  try {
+    child = spawn(process.execPath, [path.join(__dirname, 'server.js'), ...childArgs], {
+      cwd: rootDir,
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', logFd, logFd],
+      env: { ...process.env, LOCALCHAT_DAEMON: '1' },
+    });
+    child.unref();
+  } finally {
+    fs.closeSync(logFd);
+  }
+  if (!child?.pid) {
+    console.error('Failed to start LocalChat daemon');
+    process.exit(1);
+  }
+  fs.writeFileSync(pidPath, `${child.pid}\n`, 'utf8');
+  const displayHost = HOST === '0.0.0.0' || HOST === '::' ? 'localhost' : HOST;
+  const daemonScheme = HTTPS_ENABLED ? 'https' : 'http';
+  const daemonPort = HTTPS_ENABLED ? HTTPS_PORT : PORT;
+  console.log(`Started LocalChat daemon (PID ${child.pid})`);
+  console.log(`URL:  ${daemonScheme}://${displayHost}:${daemonPort}`);
+  console.log(`Logs: ${logPath}`);
+  process.exit(0);
+}
 
 const MODEL_SETTINGS_DEFAULTS = {
   numCtx: 8192,
