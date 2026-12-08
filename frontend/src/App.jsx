@@ -41,6 +41,9 @@ export default function App() {
   const [modelsError, setModelsError] = useState('');
   const [availableTools, setAvailableTools] = useState([]);
   const [toolsInfo, setToolsInfo] = useState({});
+  const [memories, setMemories] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const [memoryInfo, setMemoryInfo] = useState({});
   const [streaming, setStreaming] = useState(false);
   const [thinking, setThinking] = useState(false); // Ollama `think`; off by default
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 768);
@@ -55,6 +58,8 @@ export default function App() {
   const [settingsDraft, setSettingsDraft] = useState(cloneSettings(SETTINGS_DEFAULTS));
   const [settingsError, setSettingsError] = useState('');
   const [theme, setTheme] = useState(initialTheme);
+  const [sttAvailable, setSttAvailable] = useState(null); // null = unknown (optimistic)
+  const [ttsAvailable, setTtsAvailable] = useState(null); // Piper server voice; null = unknown
   const [toasts, setToasts] = useState([]);
   const [showScrollButton, setShowScrollButton] = useState(false);
 
@@ -103,7 +108,7 @@ export default function App() {
       .then((data) => {
         const list = data.models || [];
         setModels(list);
-        setModelsError(data.error || (list.length === 0 ? 'No models found. Pull one with: ollama pull qwen3:8b' : ''));
+        setModelsError(data.error || (list.length === 0 ? 'No models found. Pull one with: ollama pull qwen3.5:4b' : ''));
         setModel((prev) => prev || data.defaultModel || list[0]?.name || '');
       })
       .catch((err) => setModelsError(err.message))
@@ -127,6 +132,13 @@ export default function App() {
         setOllamaVersion(health.ollamaVersion || '');
       })
       .catch(() => setOllamaReachable(false));
+
+    api('/api/speech/status')
+      .then((speech) => {
+        setSttAvailable(Boolean(speech.stt?.available));
+        setTtsAvailable(Boolean(speech.tts?.available && speech.tts?.engine === 'piper'));
+      })
+      .catch(() => { setSttAvailable(null); setTtsAvailable(null); }); // older backend: errors surface as toasts
   }, [refreshConversations]);
 
   const activeIdRef = useRef(null);
@@ -254,6 +266,45 @@ export default function App() {
     }
   }
 
+  // --- persistent memory + RAG --------------------------------------------------
+
+  async function refreshMemory() {
+    const query = activeId ? `?conversationId=${encodeURIComponent(activeId)}` : '';
+    try {
+      const [memoryList, documentList, info] = await Promise.all([
+        api(`/api/memories${query}`),
+        api(`/api/documents${query}`),
+        api('/api/memory/config').catch(() => ({})),
+      ]);
+      setMemories(memoryList || []);
+      setDocuments(documentList || []);
+      setMemoryInfo(info || {});
+    } catch { /* memory can remain at last known state */ }
+  }
+
+  useEffect(() => { void refreshMemory(); }, [activeId]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function addMemoryEntry(entry) {
+    const scope = entry.scope === 'conversation' && activeId ? 'conversation' : 'global';
+    await api('/api/memories', { method: 'POST', body: JSON.stringify({ ...entry, scope, conversationId: scope === 'conversation' ? activeId : undefined }) });
+    await refreshMemory();
+    notify('Memory saved');
+  }
+
+  async function updateMemoryEntry(id, patch) { await api(`/api/memories/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }); await refreshMemory(); }
+  async function deleteMemoryEntry(id) { await api(`/api/memories/${id}`, { method: 'DELETE' }); await refreshMemory(); notify('Memory deleted'); }
+  async function clearMemoryEntries() { await api('/api/memories/clear', { method: 'POST', body: JSON.stringify(activeId ? { conversationId: activeId } : {}) }); await refreshMemory(); notify('Memory cleared'); }
+
+  async function addDocumentEntry(entry) {
+    const scope = entry.scope === 'conversation' && activeId ? 'conversation' : 'global';
+    await api('/api/documents', { method: 'POST', body: JSON.stringify({ ...entry, scope, conversationId: scope === 'conversation' ? activeId : undefined }) });
+    await refreshMemory();
+    notify('Document indexed');
+  }
+
+  async function deleteDocumentEntry(id) { await api(`/api/documents/${id}`, { method: 'DELETE' }); await refreshMemory(); notify('Document deleted'); }
+  async function reindexDocuments() { await api('/api/documents/reindex', { method: 'POST' }); await refreshMemory(); notify('Documents reindexed'); }
+
   // --- settings -----------------------------------------------------------------
 
   function closeSettings() {
@@ -278,6 +329,7 @@ export default function App() {
             systemPrompt: draft.systemPrompt || '',
             settings: modelSettingsPayload(draft),
             enabledTools: draft.enabledTools || [],
+            memory: draft.memory || {},
           }),
         });
         setSettings(settingsFromConversation(saved, appDefaults));
@@ -418,6 +470,15 @@ export default function App() {
           case 'thinking': {
             const token = event.content || '';
             updateLastAssistant((m) => ({ ...m, thinking: (m.thinking || '') + token }));
+            break;
+          }
+          case 'retrieval': {
+            updateLastAssistant((m) => ({ ...m, sources: event.sources || [], retrievalMode: event.retrievalMode, embeddingErrors: event.embeddingErrors || [] }));
+            break;
+          }
+          case 'memory_added': {
+            notify(`Saved ${(event.memories || []).length} memories`);
+            void refreshMemory();
             break;
           }
           case 'tool_call': {
@@ -669,6 +730,7 @@ export default function App() {
                     onRegenerate={regenerateLast}
                     onEditResend={editAndResend}
                     notify={notify}
+                    ttsAvailable={ttsAvailable}
                   />
                 ))
               )}
@@ -696,6 +758,7 @@ export default function App() {
           notify={notify}
           inputRef={textareaRef}
           model={model}
+          sttAvailable={sttAvailable}
         />
       </main>
 
@@ -713,6 +776,16 @@ export default function App() {
           availableTools={availableTools}
           toolsInfo={toolsInfo}
           onReloadTools={reloadTools}
+          memories={memories}
+          documents={documents}
+          memoryInfo={memoryInfo}
+          onAddMemory={addMemoryEntry}
+          onUpdateMemory={updateMemoryEntry}
+          onDeleteMemory={deleteMemoryEntry}
+          onClearMemories={clearMemoryEntries}
+          onAddDocument={addDocumentEntry}
+          onDeleteDocument={deleteDocumentEntry}
+          onReindexDocuments={reindexDocuments}
           error={settingsError}
         />
       ) : null}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Brain, FileText, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUp, Brain, FileText, Loader2, Mic, Paperclip, Square, X } from 'lucide-react';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
@@ -7,6 +7,16 @@ import {
   isTextFile,
   textFileSize,
 } from '../lib/chat.js';
+import { apiUrl } from '../lib/api.js';
+import { blobToWav16k, micSupported, pickMicMimeType } from '../lib/speech.js';
+
+const MAX_RECORDING_SECS = 120;
+
+function formatRecordTime(secs) {
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 const ACCEPTED_TYPES = [
   '.txt', '.md', '.markdown', '.log', '.tex',
@@ -31,10 +41,26 @@ export default function Composer({
   notify,
   inputRef,
   model,
+  sttAvailable,
 }) {
   const fileInputRef = useRef(null);
   const dragDepthRef = useRef(0);
   const [dragging, setDragging] = useState(false);
+
+  // --- microphone dictation (Whisper STT) -----------------------------------
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [recordSecs, setRecordSecs] = useState(0);
+  const recorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const chunksRef = useRef([]);
+  const recordTimerRef = useRef(null);
+  const recordStartedAtRef = useRef(0);
+  const discardRecordingRef = useRef(false);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const canRecord = micSupported();
+  const sttConfigured = sttAvailable !== false;
 
   // Auto-resize the textarea up to a readable cap.
   useEffect(() => {
@@ -85,6 +111,154 @@ export default function Composer({
   function removeAttachment(index) {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   }
+
+  // --- dictation --------------------------------------------------------------
+
+  function stopRecordTracks() {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  }
+
+  function clearRecordTimer() {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+  }
+
+  async function startRecording() {
+    if (recording || transcribing) return;
+    if (!canRecord) {
+      notify?.('Microphone recording is not supported in this browser (a secure context is required)', 'error');
+      return;
+    }
+    if (!sttConfigured) {
+      notify?.('Speech-to-text is not configured on the server — see README', 'error');
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+    } catch (err) {
+      const name = err?.name || '';
+      notify?.(
+        name === 'NotAllowedError'
+          ? 'Microphone permission was denied'
+          : name === 'NotFoundError'
+            ? 'No microphone was found'
+            : 'Could not access the microphone',
+        'error',
+      );
+      return;
+    }
+
+    const mimeType = pickMicMimeType();
+    let recorder;
+    try {
+      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    } catch {
+      stream.getTracks().forEach((t) => t.stop());
+      notify?.('Recording is not supported in this browser', 'error');
+      return;
+    }
+
+    streamRef.current = stream;
+    recorderRef.current = recorder;
+    chunksRef.current = [];
+    discardRecordingRef.current = false;
+    recorder.ondataavailable = (e) => {
+      if (e.data?.size) chunksRef.current.push(e.data);
+    };
+    recorder.onstop = () => { void finalizeRecording(recorder); };
+    recorder.start(250);
+
+    recordStartedAtRef.current = Date.now();
+    setRecordSecs(0);
+    setRecording(true);
+    clearRecordTimer();
+    recordTimerRef.current = setInterval(() => {
+      const secs = Math.floor((Date.now() - recordStartedAtRef.current) / 1000);
+      setRecordSecs(secs);
+      if (secs >= MAX_RECORDING_SECS) void stopRecording();
+    }, 500);
+  }
+
+  function stopRecording() {
+    const rec = recorderRef.current;
+    clearRecordTimer();
+    if (!rec || rec.state === 'inactive') {
+      setRecording(false);
+      stopRecordTracks();
+      return;
+    }
+    discardRecordingRef.current = false;
+    try { rec.stop(); } catch { /* onstop still finalizes via state check */ }
+  }
+
+  async function finalizeRecording(recorder) {
+    clearRecordTimer();
+    setRecording(false);
+    recorderRef.current = null;
+    stopRecordTracks();
+    if (discardRecordingRef.current) {
+      chunksRef.current = [];
+      return;
+    }
+    const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+    chunksRef.current = [];
+    if (!blob.size) {
+      notify?.('Recording was empty', 'error');
+      return;
+    }
+    await transcribeBlob(blob);
+  }
+
+  async function transcribeBlob(blob) {
+    setTranscribing(true);
+    try {
+      let uploadBlob;
+      let fileName = 'recording.wav';
+      try {
+        uploadBlob = await blobToWav16k(blob);
+      } catch {
+        // Browser couldn't decode its own recording format — send it as-is
+        // (the python Whisper engine can usually handle webm/m4a).
+        uploadBlob = blob;
+        fileName = blob.type.includes('mp4') ? 'recording.m4a' : blob.type.includes('ogg') ? 'recording.ogg' : 'recording.webm';
+      }
+      const form = new FormData();
+      form.append('audio', uploadBlob, fileName);
+      const res = await fetch(apiUrl('/api/transcribe'), { method: 'POST', body: form });
+      let data = {};
+      try { data = await res.json(); } catch { /* keep defaults */ }
+      if (!res.ok) throw new Error(data.error || `Transcription failed (${res.status})`);
+      const text = (data.text || '').trim();
+      if (!text) {
+        notify?.('No speech detected in that recording', 'error');
+        return;
+      }
+      const current = valueRef.current || '';
+      onChange(current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`);
+      inputRef.current?.focus();
+    } catch (err) {
+      notify?.(err?.message || 'Transcription failed', 'error');
+    } finally {
+      setTranscribing(false);
+    }
+  }
+
+  // Stop capture if the composer unmounts mid-recording (discard, don't send).
+  useEffect(() => () => {
+    discardRecordingRef.current = true;
+    clearRecordTimer();
+    const rec = recorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try { rec.stop(); } catch { /* noop */ }
+    }
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+  }, []);
 
   function onTextareaKeyDown(e) {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -190,6 +364,37 @@ export default function Composer({
             />
             <button
               type="button"
+              className={`composer-tool-btn mic-btn ${recording ? 'recording' : ''} ${!sttConfigured || !canRecord ? 'unavailable' : ''}`}
+              onClick={recording ? () => stopRecording() : () => void startRecording()}
+              disabled={streaming || transcribing}
+              title={
+                recording
+                  ? 'Stop recording and transcribe'
+                  : transcribing
+                    ? 'Transcribing with Whisper…'
+                    : !sttConfigured
+                      ? 'Speech-to-text is not configured on the server (see README)'
+                      : !canRecord
+                        ? 'Microphone recording is not supported in this browser (a secure context is required)'
+                        : 'Dictate — transcribed by Whisper'
+              }
+              aria-label={recording ? 'Stop recording and transcribe' : transcribing ? 'Transcribing' : 'Dictate with microphone'}
+              aria-pressed={recording}
+            >
+              {transcribing ? (
+                <Loader2 size={17} className="spin" aria-hidden="true" />
+              ) : (
+                <Mic size={17} aria-hidden="true" />
+              )}
+              {recording ? (
+                <span className="mic-state" aria-hidden="true">
+                  <span className="mic-dot" />
+                  <span className="mic-timer">{formatRecordTime(recordSecs)}</span>
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
               className={`think-button ${thinking ? 'active' : ''}`}
               onClick={onToggleThinking}
               aria-pressed={thinking}
@@ -224,9 +429,13 @@ export default function Composer({
         </div>
       </div>
       <p className="footer-note">
-        {dragging
-          ? 'Drop text or code files to attach them'
-          : `${model ? `${model} · ` : ''}Responses are generated locally. Verify important information.`}
+        {recording
+          ? 'Recording… click the microphone again to transcribe'
+          : transcribing
+            ? 'Transcribing with Whisper…'
+            : dragging
+              ? 'Drop text or code files to attach them'
+              : `${model ? `${model} · ` : ''}Responses are generated locally. Verify important information.`}
       </p>
     </footer>
   );

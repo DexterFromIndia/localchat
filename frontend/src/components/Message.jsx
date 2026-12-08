@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, ExternalLink, FileText, Loader2, Pencil, RotateCcw, Square } from 'lucide-react';
+import { AlertTriangle, Check, Copy, ExternalLink, FileText, Loader2, Pencil, RotateCcw, Square, Volume2 } from 'lucide-react';
 import Markdown from './Markdown.jsx';
 import BrandMark from './BrandMark.jsx';
 import { formatFileSize, textFileSize } from '../lib/chat.js';
 import { humanizeToolKey, summarizeToolArgs, toolMetaFor } from '../lib/toolMeta.js';
+import { splitForSpeech, stripForSpeech, ttsSupported } from '../lib/speech.js';
+import { apiUrl } from '../lib/api.js';
 
 function Typing() {
   return (
@@ -266,8 +268,187 @@ function ToolMessage({ message }) {
   );
 }
 
-function AssistantMessage({ message, isLastAssistant, busy, onRegenerate, notify }) {
+function Sources({ sources = [] }) {
+  if (!sources.length) return null;
+  return (
+    <details className="sources" open={false}>
+      <summary>Sources &amp; retrieved context ({sources.length})</summary>
+      <ul>
+        {sources.map((source, i) => (
+          <li key={`${source.type}-${source.id}-${i}`} className="source-item">
+            <span className="source-citation">[{source.citationId || (source.type === 'memory' ? `M${i + 1}` : `D${i + 1}`)}]</span>
+            {source.type === 'memory' ? (
+              <span><strong>{source.memoryType || 'memory'}</strong> · {source.scope || 'global'} · {truncate(source.content || '', 220)}</span>
+            ) : (
+              <span><strong>{source.documentName || 'Document'}</strong> · chunk {Number(source.chunkIndex || 0) + 1}{source.excerpt ? ` · ${truncate(source.excerpt, 180)}` : ''}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function truncate(value, max) { const s = String(value || ''); return s.length > max ? `${s.slice(0, max)}…` : s; }
+
+function AssistantMessage({ message, index, isLastAssistant, busy, onRegenerate, notify, ttsAvailable }) {
   const [copied, setCopied] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [listenLoading, setListenLoading] = useState(false);
+  const listeningRef = useRef(false);
+  const loadingRef = useRef(false);
+  const speakTokenRef = useRef(0);
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef('');
+  const canSpeakBrowser = ttsSupported();
+  // Server Piper TTS is preferred; browser voices are the fallback.
+  const canListen = ttsAvailable !== false || canSpeakBrowser;
+  const speakId = message.id || `assistant-${index}`;
+
+  function haltAudio() {
+    if (audioRef.current) {
+      try { audioRef.current.pause(); } catch { /* noop */ }
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = '';
+    }
+  }
+
+  function stopListening() {
+    speakTokenRef.current += 1;
+    listeningRef.current = false;
+    loadingRef.current = false;
+    setListening(false);
+    setListenLoading(false);
+    haltAudio();
+    try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
+  }
+
+  // Another message starting to speak stops this one (single global voice).
+  useEffect(() => {
+    function onSpeakStart(e) {
+      if (e.detail !== speakId && (listeningRef.current || loadingRef.current)) {
+        stopListening();
+      }
+    }
+    window.addEventListener('localchat-speak', onSpeakStart);
+    return () => window.removeEventListener('localchat-speak', onSpeakStart);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speakId]);
+
+  // Stop our own speech if this message unmounts mid-playback.
+  useEffect(() => () => {
+    if (listeningRef.current || loadingRef.current) {
+      speakTokenRef.current += 1;
+      haltAudio();
+      try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function speakWithBrowser(text) {
+    const chunks = splitForSpeech(text);
+    if (!chunks.length) return false;
+    try { window.speechSynthesis.cancel(); } catch { /* noop */ }
+    const token = ++speakTokenRef.current;
+    listeningRef.current = true;
+    setListening(true);
+    let i = 0;
+    const speakNext = () => {
+      if (token !== speakTokenRef.current) return;
+      if (i >= chunks.length) {
+        listeningRef.current = false;
+        setListening(false);
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[i]);
+      i += 1;
+      utterance.rate = 1;
+      utterance.lang = document.documentElement.lang || navigator.language || undefined;
+      utterance.onend = speakNext;
+      utterance.onerror = () => {
+        if (token === speakTokenRef.current) {
+          listeningRef.current = false;
+          setListening(false);
+        }
+      };
+      window.speechSynthesis.speak(utterance);
+    };
+    speakNext();
+    return true;
+  }
+
+  async function toggleListen() {
+    if (listeningRef.current || loadingRef.current) {
+      stopListening();
+      return;
+    }
+    const text = stripForSpeech(message.content || '');
+    if (!text) return;
+    if (ttsAvailable === false && !canSpeakBrowser) {
+      notify?.('Text-to-speech is not available (no Piper voice on the server and no browser voices)', 'error');
+      return;
+    }
+
+    window.dispatchEvent(new CustomEvent('localchat-speak', { detail: speakId }));
+    const token = ++speakTokenRef.current;
+
+    // Preferred: natural Piper voice rendered by the server.
+    if (ttsAvailable !== false) {
+      loadingRef.current = true;
+      setListenLoading(true);
+      try {
+        const res = await fetch(apiUrl('/api/tts'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        if (!res.ok) throw new Error(`TTS failed (${res.status})`);
+        const blob = await res.blob();
+        if (token !== speakTokenRef.current) return;
+        const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => {
+          if (token === speakTokenRef.current) {
+            listeningRef.current = false;
+            setListening(false);
+            haltAudio();
+          }
+        };
+        audio.onerror = () => {
+          if (token === speakTokenRef.current) {
+            listeningRef.current = false;
+            setListening(false);
+            haltAudio();
+          }
+        };
+        loadingRef.current = false;
+        setListenLoading(false);
+        listeningRef.current = true;
+        setListening(true);
+        await audio.play();
+        return;
+      } catch {
+        if (token !== speakTokenRef.current) return;
+        loadingRef.current = false;
+        setListenLoading(false);
+        listeningRef.current = false;
+        setListening(false);
+        haltAudio();
+        // Fall through to browser voices below.
+      }
+    }
+
+    if (!canSpeakBrowser) {
+      notify?.('Text-to-speech is not available in this browser', 'error');
+      return;
+    }
+    speakWithBrowser(text);
+  }
 
   async function copy() {
     try {
@@ -318,6 +499,8 @@ function AssistantMessage({ message, isLastAssistant, busy, onRegenerate, notify
         <p className="muted">(no response)</p>
       ) : null}
 
+      <Sources sources={message.sources || []} />
+
       {message.error ? (
         <div className="error" role="alert">
           <AlertTriangle size={16} aria-hidden="true" />
@@ -337,6 +520,25 @@ function AssistantMessage({ message, isLastAssistant, busy, onRegenerate, notify
             >
               {copied ? <Check size={14} /> : <Copy size={14} />}
               {copied ? 'Copied' : 'Copy'}
+            </button>
+          ) : null}
+          {canListen && message.content ? (
+            <button
+              type="button"
+              className={`action-btn ${listening || listenLoading ? 'listening' : ''}`}
+              onClick={() => void toggleListen()}
+              aria-pressed={listening || listenLoading}
+              title={listening || listenLoading ? 'Stop reading aloud' : ttsAvailable === false ? 'Listen to response (browser voice)' : 'Listen to response (Piper neural voice)'}
+              aria-label={listening || listenLoading ? 'Stop reading aloud' : 'Listen to response'}
+            >
+              {listenLoading ? (
+                <Loader2 size={14} className="spin" aria-hidden="true" />
+              ) : listening ? (
+                <Square size={14} aria-hidden="true" />
+              ) : (
+                <Volume2 size={14} aria-hidden="true" />
+              )}
+              {listenLoading ? 'Loading' : listening ? 'Stop' : 'Listen'}
             </button>
           ) : null}
           {isLastAssistant && onRegenerate ? (

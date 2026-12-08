@@ -57,7 +57,7 @@
   --text: #241c11;
   --text-secondary: #52432e;
   --muted: #75664a;
-  --accent: #a86a12;
+  --accent: #9b610f;
   --accent-hover: #96600f;
   --accent-contrast: #fffdf7;
   --accent-soft: rgba(184, 119, 24, 0.12);
@@ -1523,6 +1523,49 @@ kbd {
   font-weight: 600;
 }
 
+/* Microphone dictation (Whisper STT) */
+.mic-btn { width: auto; padding: 0 10px; gap: 7px; }
+
+.mic-btn.recording {
+  color: var(--error);
+  background: rgba(240, 113, 120, 0.12);
+}
+
+/* Dimmed but still clickable so the click explains why mic is unavailable. */
+.mic-btn.unavailable { opacity: 0.55; }
+
+@keyframes mic-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.mic-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mic-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--error);
+  animation: mic-pulse 1s ease-in-out infinite;
+}
+
+.mic-timer {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Listen (TTS) active state on assistant actions */
+.action-btn.listening {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
 /* Attachment chips above the textarea */
 .attachment-chips {
   display: flex;
@@ -2195,6 +2238,40 @@ kbd {
 .plugin-setup code { overflow-wrap: anywhere; }
 
 .btn-small { padding: 4px 9px; font-size: 12px; min-height: 28px; }
+
+/* --- Memory + RAG -------------------------------------------------------------- */
+
+.memory-rag-panel { display:flex; flex-direction:column; gap:24px; }
+.memory-grid { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
+.memory-grid > label, .memory-scope-label { font-size:12px; color:var(--muted); }
+.memory-grid input, .memory-scope-label select { max-width:240px; }
+.memory-scope-label { display:flex; flex-direction:column; gap:4px; min-width:130px; }
+.memory-scope-label select, .memory-add-row select, .memory-add-row input, .memory-grid input { background:var(--surface); border:1px solid var(--border); border-radius:8px; color:var(--text); padding:7px 9px; outline:none; }
+.memory-add-card { border:1px solid var(--border); background:var(--surface-2); border-radius:var(--radius-md); padding:10px; margin:10px 0; display:flex; flex-direction:column; gap:8px; }
+.memory-add-card textarea { width:100%; background:var(--surface); border:1px solid var(--border); border-radius:8px; color:var(--text); padding:9px; resize:vertical; outline:none; }
+.memory-add-row { display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap; }
+.memory-add-row > :first-child { flex:1; min-width:150px; }
+.memory-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:4px; }
+.memory-actions .action-btn { min-height:30px; }
+.memory-type-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.memory-toggle { display:flex; align-items:flex-start; gap:8px; padding:7px 0; color:var(--text-secondary); font-size:12px; line-height:1.4; }
+.memory-toggle input { margin-top:3px; }
+.memory-toggle.enabled strong { color:var(--text); }
+.memory-toggle .setting-help { display:block; color:var(--muted); }
+.memory-toggle strong { font-size:12px; text-transform:capitalize; }
+.memory-list { display:flex; flex-direction:column; gap:8px; margin:10px 0; max-height:300px; overflow-y:auto; }
+.memory-item { border-top:1px solid var(--border); padding:9px 2px; min-width:0; }
+.memory-item p { margin:5px 0; font-size:12.5px; color:var(--text-secondary); white-space:pre-wrap; overflow-wrap:anywhere; }
+.memory-item-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.memory-item-heading strong { font-size:12.5px; color:var(--text); overflow:hidden; text-overflow:ellipsis; }
+.memory-meta { color:var(--muted); font-size:11px; }
+.memory-pin { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:11px; }
+.danger:hover { color:var(--error); border-color:var(--error); }
+.sources { margin:10px 0; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-2); padding:8px 10px; font-size:12px; }
+.sources summary { cursor:pointer; color:var(--muted); }
+.sources ul { margin:8px 0 0; padding-left:18px; }
+.source-item { margin:5px 0; color:var(--text-secondary); overflow-wrap:anywhere; }
+.source-citation { color:var(--accent); font-weight:600; margin-right:5px; }
 
 /* --- Responsive -------------------------------------------------------------- */
 

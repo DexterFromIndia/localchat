@@ -4,6 +4,8 @@ dist/
 .env.local
 backend/data/
 backend/mcp.json
+backend/whisper/
+backend/tts/
 *.log
 *.tmp
 logs/

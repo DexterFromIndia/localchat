@@ -9,6 +9,8 @@
     "build": "npm run build --prefix frontend",
     "start": "npm run start --prefix backend",
     "daemon": "npm run build && node scripts/daemon.js start",
+    "start:daemon": "node backend/server.js --daemon",
+    "setup:speech": "bash scripts/setup-speech.sh",
     "daemon:stop": "node scripts/daemon.js stop",
     "daemon:status": "node scripts/daemon.js status",
     "daemon:restart": "npm run build && node scripts/daemon.js restart"
