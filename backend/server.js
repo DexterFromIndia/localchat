@@ -38,7 +38,15 @@ const PORT = Number(process.env.PORT) || 3001;
 // Set HOST=127.0.0.1 to restrict to this machine only.
 const HOST = process.env.HOST || '0.0.0.0';
 const OLLAMA_HOST = (process.env.OLLAMA_HOST || 'http://localhost:11434').replace(/\/+$/, '');
-const DEFAULT_MODEL = process.env.DEFAULT_MODEL || 'qwen3:8b';
+const DEFAULT_MODEL = process.env.DEFAULT_MODEL || 'qwen3.5:4b';
+// HTTPS (needed for microphone access over LAN — getUserMedia requires a
+// secure context). Set HTTPS=1 to serve over TLS; a self-signed cert is
+// generated once into DATA_DIR/certs unless SSL_CERT/SSL_KEY point at files.
+const HTTPS_ENABLED = /^(1|true|yes)$/i.test(process.env.HTTPS || '');
+const HTTPS_PORT = Number(process.env.HTTPS_PORT) || PORT;
+const HTTP_REDIRECT_PORT = Number(process.env.HTTP_REDIRECT_PORT) || 0; // 0 = no HTTP listener
+const SSL_CERT_FILE = process.env.SSL_CERT || '';
+const SSL_KEY_FILE = process.env.SSL_KEY || '';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const CONVERSATIONS_FILE = path.join(DATA_DIR, 'conversations.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');

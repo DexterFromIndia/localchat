@@ -30,7 +30,7 @@ frontend, Node.js + Express on the backend.
 3. At least one chat model pulled, e.g.:
 
    ```sh
-   ollama pull qwen3:8b        # or qwen2.5:3b, llama3.1, mistral, ...
+   ollama pull qwen3.5:4b      # or qwen2.5-coder:7b, gemma4:31b-cloud, granite3.3:2b, ...
    ollama serve                # usually starts automatically
    ```
 
@@ -341,7 +341,7 @@ npm start
 | `PORT`          | `3001`                   | Backend HTTP port                            |
 | `HOST`          | `0.0.0.0`                | Interface to bind (`127.0.0.1` = local only) |
 | `OLLAMA_HOST`   | `http://localhost:11434` | Ollama server URL                            |
-| `DEFAULT_MODEL` | `qwen3:8b`               | Model used when none is chosen               |
+| `DEFAULT_MODEL` | `qwen3.5:4b`             | Model used when none is chosen               |
 | `DATA_DIR`      | `backend/data`           | Folder for `conversations.json`              |
 
 ### Frontend (build-time / dev-server env)
@@ -364,7 +364,7 @@ Server-side dev vars can also go in `backend/.env` (see `backend/.env.example`).
 `POST /api/chat`
 
 ```json
-{ "conversationId": "optional-uuid", "content": "Hello!", "model": "qwen3:8b", "think": false }
+{ "conversationId": "optional-uuid", "content": "Hello!", "model": "qwen3.5:4b", "think": false }
 ```
 
 Optional fields:
